@@ -63,6 +63,16 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .apphead{flex:none;display:flex;align-items:center;justify-content:space-between;padding:8px 8px 0 16px;min-height:52px}
 .apphead + .topbar{padding-top:2px}
 .brand{flex:1;min-width:0;margin:0;font-size:14px;line-height:1.2;font-weight:700;letter-spacing:.02em;color:var(--accent)}
+.inboxpill{flex:none;min-height:36px;padding:4px 14px;border:1.5px solid var(--accent);border-radius:999px;background:var(--accent);color:var(--on-accent);font-weight:700;font-size:15px}
+.ibrow{display:flex;gap:14px;align-items:flex-start;padding:12px 16px;border-bottom:1px solid var(--line)}
+.ibrow input{flex:none;width:26px;height:26px;margin-top:2px}
+.ibt{display:flex;flex-direction:column;gap:3px;min-width:0}
+.ibt b{font-weight:700;overflow-wrap:anywhere}.ibt small{font-size:14px;color:var(--muted)}
+.ibd{font-size:15px;color:var(--text);opacity:.85;overflow-wrap:anywhere;white-space:pre-line}
+.ibs{font-size:15px;color:var(--muted)}
+.ibbar{flex:none;border-top:1px solid var(--line);background:var(--bg);padding:8px 12px;display:flex;flex-direction:column;gap:8px}
+.ibtop{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.ibtop .sel{flex:1;min-width:140px}
+.ibgo{display:flex;gap:8px}.ibgo .btn{flex:1}
 .menubtn{flex:none;width:48px;height:48px;border:0;background:none;padding:0;color:var(--text);display:flex;align-items:center;justify-content:center;border-radius:12px}
 .addwrap{padding:8px 16px 0}
 .addbox{display:flex;align-items:center;min-height:56px;background:var(--surface);border:1.5px solid var(--border);border-radius:14px;padding:0 6px 0 16px;gap:8px}
@@ -747,6 +757,173 @@ function archiveActivity(id){
 function unarchive(id){var a=act(id);if(a){a.archived=null;a.updated=iso();}commit();}
 function closeSheet(){ui.sheet=null;ui.afterCreate=null;render();}
 
+/* ---------- INBOX: tasks sent from Claude, other assistants, a browser button or the Android share menu ----------
+   They wait on a small Cloudflare Worker (the owner's account) and are shown on their own page. Nothing reaches a list until you choose it.
+   Filing makes ordinary tasks with ids derived from the inbox id (ib-<id>), so two devices filing the same item cannot make two tasks. */
+var IBKEY='gag.inbox',IBFILED='gag.inbox.filed',IBCACHE='gag.inbox.cache';
+var IB={items:[],at:0,busy:false,err:'',msg:'',sel:{},act:'',shown:-1};
+try{IB.items=JSON.parse(localStorage.getItem(IBCACHE)||'[]');}catch(e){}
+function ibCfg(){try{var c=JSON.parse(localStorage.getItem(IBKEY)||'null');return c&&c.u&&c.k?c:null;}catch(e){return null;}}
+function ibOn(){return !!ibCfg();}
+function ibFiled(){try{return JSON.parse(localStorage.getItem(IBFILED)||'[]');}catch(e){return [];}}
+function ibRemember(ids){var f=ibFiled().concat(ids).slice(-300);try{localStorage.setItem(IBFILED,JSON.stringify(f));}catch(e){}}
+function ibSave(){try{localStorage.setItem(IBCACHE,JSON.stringify(IB.items));}catch(e){}}
+function ibAck(ids){
+  var c=ibCfg();if(!c||!ids.length)return Promise.resolve();
+  return fetch(c.u+'/ack',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+c.k},body:JSON.stringify({ids:ids})}).catch(function(){});
+}
+function ibFetch(force){
+  var c=ibCfg();if(!c||IB.busy)return Promise.resolve();
+  if(!force&&Date.now()-IB.at<20000)return Promise.resolve();
+  IB.busy=true;
+  return fetch(c.u+'/list',{headers:{Authorization:'Bearer '+c.k}}).then(function(r){
+    if(r.status===401)throw new Error('The inbox key was refused. Open the setup link again.');
+    if(!r.ok)throw new Error('The inbox could not be reached (error '+r.status+').');
+    return r.json();
+  }).then(function(d){
+    var filed=ibFiled(),again=[];
+    IB.items=(d.items||[]).filter(function(it){if(filed.indexOf(it.id)>-1){again.push(it.id);return false;}return true;});
+    if(again.length)ibAck(again);
+    IB.err='';IB.at=Date.now();ibSave();
+  }).catch(function(e){IB.err=(e&&e.message&&e.message.indexOf('inbox')>-1)?e.message:'No connection to the inbox just now.';})
+  .then(function(){
+    IB.busy=false;
+    var n=IB.items.length;
+    if(ui.view==='inbox'||n!==IB.shown){IB.shown=n;softRender();}
+  });
+}
+function ibFile(size){
+  var picked=IB.items.filter(function(it){return IB.sel[it.id];});
+  if(!picked.length)return;
+  var actId=IB.act&&act(IB.act)?IB.act:null,made=0;
+  picked.slice().reverse().forEach(function(it){
+    var tid='ib-'+it.id;
+    if(task(tid))return;
+    var notes=it.details||'';
+    if(it.source)notes+=(notes?'\n\n':'')+'Sent from '+it.source;
+    var t={id:tid,text:it.title,activityId:actId,created:iso(),done:null,updated:iso()};
+    if(notes)t.notes=notes;
+    if(size==='big')t.size='big';
+    S.tasks.unshift(t);made++;
+    (it.subtasks||[]).forEach(function(s,i){
+      var c={id:tid+'-'+(i+1),text:s,activityId:actId,created:iso(),done:null,updated:iso(),parent:tid};
+      S.tasks.push(c);placeLast(c,t);
+    });
+  });
+  var ids=picked.map(function(it){return it.id;});
+  ibRemember(ids);ibAck(ids);
+  IB.items=IB.items.filter(function(it){return ids.indexOf(it.id)<0;});IB.sel={};ibSave();
+  IB.msg='Added '+made+' to '+(size==='big'?'Big':'Small')+'. '+(IB.items.length?IB.items.length+' still waiting.':'The inbox is empty.');
+  commit();
+}
+function ibDismiss(){
+  var picked=IB.items.filter(function(it){return IB.sel[it.id];});
+  if(!picked.length)return;
+  if(!confirm('Dismiss '+picked.length+' item'+(picked.length===1?'':'s')+'? They are removed from the inbox and not added to any list.'))return;
+  var ids=picked.map(function(it){return it.id;});
+  ibRemember(ids);ibAck(ids);
+  IB.items=IB.items.filter(function(it){return ids.indexOf(it.id)<0;});IB.sel={};ibSave();
+  IB.msg='Dismissed '+ids.length+'.';render();
+}
+function ibCopy(text,label){
+  function done(){IB.msg=label+' copied.';render();}
+  try{navigator.clipboard.writeText(text).then(done,function(){prompt('Copy this:',text);});}catch(e){prompt('Copy this:',text);}
+}
+function ibBookmarklet(c){
+  return "javascript:(function(){var s=getSelection().toString();fetch('"+c.u+"/add',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer "+c.k+"'},body:JSON.stringify({title:document.title,details:location.href+(s?'\\n\\n'+s:''),source:'Browser: '+location.hostname})}).then(function(r){alert(r.ok?'Sent to Get a grip':'Not sent ('+r.status+')')}).catch(function(){alert('Not sent')})})()";
+}
+function viewInbox(){
+  var c=ibCfg(),items=IB.items,nSel=items.filter(function(it){return IB.sel[it.id];}).length;
+  var body=[];
+  if(IB.msg)body.push(h('p',{class:'note',role:'status',style:'padding:10px 16px 0',text:IB.msg}));
+  if(IB.err)body.push(h('p',{class:'note',style:'padding:10px 16px 0;color:var(--danger)',text:IB.err}));
+  if(!c)body.push(h('div',{class:'empty',text:'The inbox is not set up on this device. Open your setup link here once.'}));
+  else if(!items.length)body.push(h('div',{class:'empty',text:'Nothing is waiting. Tasks sent from Claude, a browser button or the share menu appear here, and nothing goes into your lists until you choose it.'}));
+  items.forEach(function(it){
+    var meta=[];
+    if(it.source)meta.push(it.source);
+    meta.push(fmt(it.at));
+    var kids=[h('b',{text:it.title}),h('small',{text:meta.join(' · ')})];
+    if(it.details)kids.push(h('div',{class:'ibd',text:it.details.length>220?it.details.slice(0,220)+'…':it.details}));
+    (it.subtasks||[]).slice(0,6).forEach(function(s){kids.push(h('div',{class:'ibs',text:'– '+s}));});
+    if((it.subtasks||[]).length>6)kids.push(h('div',{class:'ibs',text:'… and '+(it.subtasks.length-6)+' more steps'}));
+    body.push(h('label',{class:'ibrow'},[
+      h('input',{type:'checkbox',checked:!!IB.sel[it.id],'aria-label':'Select: '+it.title,onchange:function(e){IB.sel[it.id]=e.target.checked;render();}}),
+      h('span',{class:'t ibt'},kids)]));
+  });
+  if(c){
+    var mcpUrl=c.u+'/mcp/'+c.k;
+    var bm=ibBookmarklet(c);
+    var a=h('a',{class:'btn',style:'text-decoration:none;display:inline-flex',draggable:'true','aria-label':'Send to Get a grip: drag this to your bookmarks bar'},['Send to Get a grip']);
+    a.setAttribute('href',bm);
+    body.push(h('details',{class:'adv',style:'margin:14px 16px'},[h('summary',{text:'Ways to send tasks here'}),
+      h('p',{class:'note',text:'Claude (phone, web, desktop): add a custom connector and paste this address. It asks you before it adds anything.'}),
+      h('div',{class:'pad'},[h('button',{class:'btn',onclick:function(){ibCopy(mcpUrl,'The connector address');}},['Copy the Claude connector address'])]),
+      h('p',{class:'note',text:'A web page on your PC: drag this button to your bookmarks bar, then click it on any page. Or copy the code and make a bookmark whose address is that code.'}),
+      h('div',{class:'pad'},[a,h('div',{style:'height:8px'}),h('button',{class:'btn',onclick:function(){ibCopy(bm,'The bookmark code');}},['Copy the bookmark code'])]),
+      h('p',{class:'note',text:'A web page on your phone: share it to “Get a grip” from the browser’s share menu (once the app is installed). Anything else: send a request to the inbox address with your key.'}),
+      h('div',{class:'pad'},[h('button',{class:'btn',onclick:function(){ibCopy(c.u,'The inbox address');}},['Copy the inbox address']),h('div',{style:'height:8px'}),
+        h('button',{class:'btn',onclick:function(){ibCopy(c.k,'The inbox key');}},['Copy the inbox key']),h('div',{style:'height:8px'}),
+        h('button',{class:'btn danger',onclick:function(){if(confirm('Switch the inbox off on this device? Items waiting stay in the inbox.')){try{localStorage.removeItem(IBKEY);}catch(e){}IB.items=[];ibSave();goBack();}}},['Switch the inbox off on this device'])])]));
+  }
+  var scroll=h('div',{style:'flex:1;min-height:0;overflow-y:auto;border-top:1px solid var(--line)'},body);
+  var out=[pageHeader('Inbox'),scroll];
+  if(c&&items.length){
+    var sel=h('select',{class:'sel','aria-label':'Put them in this activity',onchange:function(e){IB.act=e.target.value;}},
+      [h('option',{value:'',text:'No activity'})].concat(live().map(function(a2){return h('option',{value:a2.id,text:a2.name,selected:IB.act===a2.id});})));
+    sel.value=IB.act&&act(IB.act)?IB.act:'';
+    out.push(h('div',{class:'ibbar'},[
+      h('div',{class:'ibtop'},[h('button',{class:'btn',onclick:function(){var all=nSel!==items.length;IB.sel={};if(all)items.forEach(function(it){IB.sel[it.id]=true;});render();}},[nSel===items.length?'Select none':'Select all']),
+        h('span',{class:'note',text:nSel+' selected'}),sel]),
+      h('div',{class:'ibgo'},[
+        h('button',{class:'btn primary',disabled:!nSel,onclick:function(){ibFile('small');}},['Add to Small']),
+        h('button',{class:'btn primary',disabled:!nSel,onclick:function(){ibFile('big');}},['Add to Big']),
+        h('button',{class:'btn',disabled:!nSel,onclick:ibDismiss},['Dismiss'])])]));
+  }
+  out.push(navBar(null));
+  return out;
+}
+/* start-up: a setup link (#inbox=...), something shared from Android (?title=&text=&url=), and fetching what is waiting */
+function ibHash(){
+  var hs=location.hash||'',m=hs.match(/[#&]inbox=([A-Za-z0-9_\-]+)/);
+  if(!m)return false;
+  var ok=false;
+  try{
+    var c=JSON.parse(atob(m[1].replace(/-/g,'+').replace(/_/g,'/')));
+    if(c.u&&c.k&&/^https:\/\//.test(c.u)){localStorage.setItem(IBKEY,JSON.stringify({u:String(c.u).replace(/\/+$/,''),k:String(c.k)}));IB.msg='The inbox is now on for this device.';ui.view='inbox';ok=true;}
+  }catch(e){}
+  try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}
+  return ok;
+}
+function ibBoot(){
+  ibHash();
+  window.addEventListener('hashchange',function(){if(ibHash()){IB.at=0;render();ibFetch(true);}});
+  var q=new URLSearchParams(location.search);
+  if(q.has('title')||q.has('text')||q.has('url')){
+    var title=(q.get('title')||'').trim(),text=(q.get('text')||'').trim(),url=(q.get('url')||'').trim();
+    if(!title)title=text.split('\n')[0].slice(0,200);
+    var det=[];
+    if(text&&text!==title)det.push(text);
+    if(url&&text.indexOf(url)<0)det.push(url);
+    try{history.replaceState(null,'',location.pathname);}catch(e){}
+    var cc=ibCfg();
+    if(title&&cc){
+      IB.msg='Sending to your inbox…';ui.view='inbox';
+      fetch(cc.u+'/add',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+cc.k},body:JSON.stringify({title:title,details:det.join('\n\n'),source:'Shared from this phone',id:'sh'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)})})
+        .then(function(r){IB.msg=r.ok?'Added to your inbox.':'Not added (error '+r.status+'). Check the inbox setup.';return ibFetch(true);})
+        .catch(function(){IB.msg='Not added: no connection. Try again.';render();});
+    }else if(title){
+      S.tasks.unshift({id:uid(),text:title,activityId:null,created:iso(),done:null,updated:iso(),notes:det.join('\n\n')||undefined});
+      ui.refreshNote='Added “'+title+'” to Small (the inbox is not set up here).';
+    }
+  }
+  if(ibOn()){
+    ibFetch(true);
+    document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')ibFetch(false);});
+    setInterval(function(){if(document.visibilityState==='visible')ibFetch(false);},60000);
+  }
+}
+
 /* ---------- views ---------- */
 var app=document.getElementById('app');
 
@@ -757,9 +934,11 @@ function lastAct(){
 }
 
 function appHeader(){
+  var pill=(ibOn()&&IB.items.length)?h('button',{class:'inboxpill','aria-label':'Inbox: '+IB.items.length+' waiting',onclick:function(){goSub('inbox');ibFetch(true);}},['Inbox '+IB.items.length]):null;
   return h('div',{class:'apphead'},[h('p',{class:'brand',text:'Get a grip'}),
+    h('div',{style:'display:flex;align-items:center;gap:6px'},[pill,
     h('button',{class:'menubtn','aria-label':'More: Archive and Settings',onclick:function(){ui.sheet={type:'menu'};render();}},
-      [svg('<circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/>',26)])]);
+      [svg('<circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/>',26)])])]);
 }
 function titleBar(title,tools){return h('div',{class:'topbar'},[h('h2',{class:'title',text:title})].concat(tools||[]));}
 
@@ -996,7 +1175,7 @@ function restoreFile(f){
 var gisReady=false,gisLoading=false;
 /* The app's own Google sign-in (the family project, Drive app-data permission only). A client ID is public, not a secret.
    It only ever carries the Drive app-data permission. The Google Tasks features need the user's own client ID. */
-var APP_VERSION='36';
+var APP_VERSION='37';
 var DEFAULT_CID='941879453696-6ob1dsj9mnna0ifiv5dki1h62k78vl3i.apps.googleusercontent.com';
 function getCustomCid(){try{return localStorage.getItem('gag.clientId')||'';}catch(e){return '';}}
 function getCid(){return getCustomCid()||DEFAULT_CID;}
@@ -2857,6 +3036,7 @@ function sheetEl(){
     }
     var restoreIn=h('input',{type:'file',accept:'application/json,.json',id:'restorefile',style:'display:none',onchange:function(e){var f=e.target.files&&e.target.files[0];ui.sheet=null;restoreFile(f);e.target.value='';}});
     inner.push(h('h2',{text:'More'}));
+    if(ibOn())inner.push(line(svg(ICON.list),'Inbox',IB.items.length?IB.items.length+' waiting':'nothing waiting',function(){goSub('inbox');ibFetch(true);}));
     inner.push(line(svg(ICON.check),'Tag tasks',nTag?nTag+' waiting':'none waiting',function(){ui.tag={ids:untaggedLeaves().map(function(x){return x.id;}),i:0};ui.sheet={type:'tagall'};render();}));
     inner.push(line(svg(ICON.box),'Archive',archived().length+' archived',function(){goSub('archive');}));
     inner.push(line(svg('<path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4"/>'),'Sync',(function(){var x=syncSummary();return x.indexOf('Keep your devices')===0?'not on':x;})(),openSync));
@@ -3076,7 +3256,7 @@ function viewKids(){
 }
 function viewBody(){
   var v=ui.view;
-  return v==='activity'?viewActivity():v==='activities'?viewActivities():v==='archive'?viewArchive():v==='import'?viewImport():v==='sync'?viewSync():v==='settings'?viewSettings():v==='master'?viewMaster():v==='small'?viewSmall():v==='big'?viewBig():viewToday();
+  return v==='activity'?viewActivity():v==='activities'?viewActivities():v==='archive'?viewArchive():v==='import'?viewImport():v==='sync'?viewSync():v==='settings'?viewSettings():v==='inbox'?viewInbox():v==='master'?viewMaster():v==='small'?viewSmall():v==='big'?viewBig():viewToday();
 }
 function render(){
   ui.dirty=false;
@@ -3191,6 +3371,7 @@ if(migrateParts()){try{localStorage.setItem(KEY,JSON.stringify(S));}catch(e){}}
 /* the Google Tasks list sync is not part of this app any more */
 try{if(S.sync&&S.sync.enabled){S.sync.enabled=false;localStorage.setItem(KEY,JSON.stringify(S));}}catch(e){}
 if(previewData()&&!migrationDone())ui.sheet={type:'moveover'};
+ibBoot();
 render();
 (function(){
   var c=cfg(),d=dcfg(),hadCid=d.cid;
