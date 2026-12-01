@@ -1179,7 +1179,7 @@ function restoreFile(f){
 var gisReady=false,gisLoading=false;
 /* The app's own Google sign-in (the family project, Drive app-data permission only). A client ID is public, not a secret.
    It only ever carries the Drive app-data permission. The Google Tasks features need the user's own client ID. */
-var APP_VERSION='39';
+var APP_VERSION='40';
 var DEFAULT_CID='941879453696-6ob1dsj9mnna0ifiv5dki1h62k78vl3i.apps.googleusercontent.com';
 function getCustomCid(){try{return localStorage.getItem('gag.clientId')||'';}catch(e){return '';}}
 function getCid(){return getCustomCid()||DEFAULT_CID;}
@@ -2461,13 +2461,16 @@ function customView(key){
   return box;
 }
 
+function takeOutGone(pl,it,cls){
+  return h('button',{class:cls===undefined?'chg':cls,'aria-label':'Take out of today: '+it.text,onclick:function(ev){ev.stopPropagation();pl.items=pl.items.filter(function(x){return x!==it;});touchPlan(pl);}},['Take out of today']);
+}
 function itemRow(pl,it,editable){
   var r=resolveItem(it);
   var done=r.done;
   return h('div',{class:'item'+(done?' done':'')},[
     h('button',{class:'tick','aria-label':(done?'Untick: ':'Tick: ')+r.text,disabled:r.gone,onclick:function(){tickItem(it);}},[tickIcon(done)]),
     h('button',{class:'itext','aria-label':'Open task: '+r.text,onclick:function(){if(task(it.tid)){ui.editId=it.tid;ui.sheet={type:'edit'};render();}}},[h('span',{text:r.text}),r.parent?h('small',{text:'subtask of '+r.parent}):(r.sub?h('small',{text:r.sub}):null),r.gone?h('small',{text:'No longer in your list'}):null]),
-    editable?h('button',{class:'chg','aria-label':'Change: '+r.text,onclick:function(){ui.swap={pid:pl.id,item:it};ui.sheet={type:'swap'};render();}},['Change']):null,
+    editable?(r.gone?takeOutGone(pl,it):h('button',{class:'chg','aria-label':'Change: '+r.text,onclick:function(){ui.swap={pid:pl.id,item:it};ui.sheet={type:'swap'};render();}},['Change'])):null,
     editable&&!done&&!r.gone?waitBtn(it,r,'chg'):null]);
 }
 function getLayout(){try{return localStorage.getItem('gag.todayLayout')||'blocks';}catch(e){return 'blocks';}}
@@ -2501,7 +2504,7 @@ function planBlocks(pl){
       var r=resolveItem(it);
       blk.appendChild(h('div',{class:'bi'+(r.done?' done':'')},[
         h('button',{class:'tk','aria-label':(r.done?'Untick: ':'Tick: ')+r.text,disabled:r.gone,onclick:function(){tickItem(it);}},[tickIcon(r.done)]),
-        h('button',{class:'bt','aria-label':'Open task: '+r.text,style:'border:0;background:none;text-align:left;padding:6px 0;color:inherit;font:inherit;cursor:pointer',onclick:function(){if(task(it.tid)){ui.editId=it.tid;ui.sheet={type:'edit'};render();}}},[r.text]),changeBtn(pl,it,r),r.done||r.gone?null:waitBtn(it,r)]));
+        h('button',{class:'bt','aria-label':'Open task: '+r.text,style:'border:0;background:none;text-align:left;padding:6px 0;color:inherit;font:inherit;cursor:pointer',onclick:function(){if(task(it.tid)){ui.editId=it.tid;ui.sheet={type:'edit'};render();}}},[r.text]),r.gone?takeOutGone(pl,it):changeBtn(pl,it,r),r.done||r.gone?null:waitBtn(it,r)]));
     });
     wrap.appendChild(blk);
   });
@@ -2510,7 +2513,7 @@ function planBlocks(pl){
   else wrap.appendChild(h('div',{style:'padding:6px 0 0'},[h('button',{style:'background:none;border:0;padding:6px 0;color:var(--accent);text-decoration:underline;font-size:13px',onclick:function(){ui.swap={pid:pl.id,item:null,kind:'big'};ui.sheet={type:'swap'};render();}},['Add another big task or subtask'])]));
   var grid=h('div',{class:'tgrid'});
   lit.forEach(function(it){
-    var r=resolveItem(it),open=!!ui.tileOpen[it.tid];
+    var r=resolveItem(it),open=!!ui.tileOpen[it.tid]||r.gone;
     var top=h('div',{class:'top'},[
       h('button',{class:'tk','aria-label':(r.done?'Untick: ':'Tick: ')+r.text,disabled:r.gone,onclick:function(ev){ev.stopPropagation();tickItem(it);}},[tickIcon(r.done)]),
       house(false),h('span',{style:'flex:1'})]);
@@ -2525,7 +2528,8 @@ function planBlocks(pl){
     var sb=r.parent?'subtask of '+r.parent:r.sub;
     if(sb&&open)tile.appendChild(h('div',{class:'sb',text:sb}));
     if(r.gone)tile.appendChild(h('div',{class:'sb',text:'No longer in your list'}));
-    if(open)tile.appendChild(h('div',{class:'acts'},[
+    if(r.gone)tile.appendChild(h('div',{class:'acts'},[takeOutGone(pl,it,'')]));
+    else if(open)tile.appendChild(h('div',{class:'acts'},[
       h('button',{onclick:function(ev){ev.stopPropagation();tickItem(it);}},[r.done?'Untick':'Tick']),changeBtn(pl,it,r,''),r.done||r.gone?null:waitBtn(it,r,'')].filter(Boolean)));
     grid.appendChild(tile);
   });
