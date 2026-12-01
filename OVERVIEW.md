@@ -96,6 +96,10 @@ The plum app at `https://dmhmca.github.io/get-a-grip/` is the main app and has a
 
 The older preview at `/get-a-grip/next/` is kept untouched as a fallback with its own separate data.
 
+## The Inbox
+
+Tasks can be sent to Get a grip from outside: from a Claude (through a connector), from Codex or Gemini on the command line, from a button in a PC browser, or from the Android share menu. They wait on their own page, the Inbox, and nothing goes into the Small or Big lists until you tick items and choose Add to Small, Add to Big or Dismiss. It is off until a setup link is opened on a device.
+
 ## Is it new?
 
 Honestly, no single feature is. Nested tasks, big and small tasks, day planning, filtering by time or device, and notes on a project all exist in other apps, usually spread across menus, settings, plug-ins or paid tiers, and generally built around due dates, priorities or calendar time-blocking. (This comes from general knowledge, not a survey, so treat the comparison as a fair impression and not a checked claim.)
