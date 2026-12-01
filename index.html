@@ -735,8 +735,8 @@ function createActivity(name){
   S.activities.push(a);return a;
 }
 function openActivity(id){ui.view='activity';ui.activityId=id;ui.lastActivityId=id;ui.sheet=null;render();}
-var MAIN={today:1,master:1,small:1,big:1,activities:1};
-function go(view){if(view!=='today')ui.refreshNote='';ui.view=view;ui.sheet=null;if(MAIN[view])ui.back=[];render();}
+var MAIN={today:1,master:1,small:1,big:1,activities:1,inbox:1};
+function go(view){if(view!=='today')ui.refreshNote='';if(view==='inbox'&&ibOn())ibFetch(true);ui.view=view;ui.sheet=null;if(MAIN[view])ui.back=[];render();}
 /* open a page that sits on top of the one you were on (Settings, Archive, Sync) so Back returns to it */
 function goSub(view){
   ui.back=ui.back||[];
@@ -774,7 +774,7 @@ function ibAck(ids){
 }
 function ibFetch(force){
   var c=ibCfg();if(!c||IB.busy)return Promise.resolve();
-  if(!force&&Date.now()-IB.at<20000)return Promise.resolve();
+  if(!force&&Date.now()-IB.at<5000)return Promise.resolve();
   IB.busy=true;
   return fetch(c.u+'/list',{headers:{Authorization:'Bearer '+c.k}}).then(function(r){
     if(r.status===401)throw new Error('The inbox key was refused. Open the setup link again.');
@@ -789,7 +789,7 @@ function ibFetch(force){
   .then(function(){
     IB.busy=false;
     var n=IB.items.length;
-    if(ui.view==='inbox'||n!==IB.shown){IB.shown=n;softRender();}
+    if(ui.view==='inbox'||n!==IB.shown){softRender();}
   });
 }
 function ibFile(size){
@@ -864,10 +864,10 @@ function viewInbox(){
       h('p',{class:'note',text:'A web page on your phone: share it to “Get a grip” from the browser’s share menu (once the app is installed). Anything else: send a request to the inbox address with your key.'}),
       h('div',{class:'pad'},[h('button',{class:'btn',onclick:function(){ibCopy(c.u,'The inbox address');}},['Copy the inbox address']),h('div',{style:'height:8px'}),
         h('button',{class:'btn',onclick:function(){ibCopy(c.k,'The inbox key');}},['Copy the inbox key']),h('div',{style:'height:8px'}),
-        h('button',{class:'btn danger',onclick:function(){if(confirm('Switch the inbox off on this device? Items waiting stay in the inbox.')){try{localStorage.removeItem(IBKEY);}catch(e){}IB.items=[];ibSave();goBack();}}},['Switch the inbox off on this device'])])]));
+        h('button',{class:'btn danger',onclick:function(){if(confirm('Switch the inbox off on this device? Items waiting stay in the inbox.')){try{localStorage.removeItem(IBKEY);}catch(e){}IB.items=[];ibSave();go('today');}}},['Switch the inbox off on this device'])])]));
   }
   var scroll=h('div',{style:'flex:1;min-height:0;overflow-y:auto;border-top:1px solid var(--line)'},body);
-  var out=[pageHeader('Inbox'),scroll];
+  var out=[titleBar('Inbox'),scroll];
   if(c&&items.length){
     var sel=h('select',{class:'sel','aria-label':'Put them in this activity',onchange:function(e){IB.act=e.target.value;}},
       [h('option',{value:'',text:'No activity'})].concat(live().map(function(a2){return h('option',{value:a2.id,text:a2.name,selected:IB.act===a2.id});})));
@@ -880,7 +880,7 @@ function viewInbox(){
         h('button',{class:'btn primary',disabled:!nSel,onclick:function(){ibFile('big');}},['Add to Big']),
         h('button',{class:'btn',disabled:!nSel,onclick:ibDismiss},['Dismiss'])])]));
   }
-  out.push(navBar(null));
+  out.push(navBar('inbox'));
   return out;
 }
 /* start-up: a setup link (#inbox=...), something shared from Android (?title=&text=&url=), and fetching what is waiting */
@@ -934,11 +934,9 @@ function lastAct(){
 }
 
 function appHeader(){
-  var pill=(ibOn()&&IB.items.length)?h('button',{class:'inboxpill','aria-label':'Inbox: '+IB.items.length+' waiting',onclick:function(){goSub('inbox');ibFetch(true);}},['Inbox '+IB.items.length]):null;
   return h('div',{class:'apphead'},[h('p',{class:'brand',text:'Get a grip'}),
-    h('div',{style:'display:flex;align-items:center;gap:6px'},[pill,
     h('button',{class:'menubtn','aria-label':'More: Archive and Settings',onclick:function(){ui.sheet={type:'menu'};render();}},
-      [svg('<circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/>',26)])])]);
+      [svg('<circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/>',26)])]);
 }
 function titleBar(title,tools){return h('div',{class:'topbar'},[h('h2',{class:'title',text:title})].concat(tools||[]));}
 
@@ -956,9 +954,15 @@ function topbar(){
 
 /* the bottom bar: three buttons now. Labels wrap, and if more buttons are ever added it scrolls sideways
    with a small arrow at each end that shows only when there is more that way */
-var NAVS=[['today','Today'],['big','Big'],['small','Small'],['master','Master'],['activities','Activities']];
+/* the bottom bar: the Inbox appears (only once it is set up) in Master's old place and Master moves one step to the right */
+function navs(){
+  var out=[['today','Today'],['big','Big'],['small','Small']];
+  if(ibOn())out.push(['inbox','Inbox'+(IB.items.length?' '+IB.items.length:'')]);
+  return out.concat([['master','Master'],['activities','Activities']]);
+}
 function navBar(cur){
-  var sc=h('div',{class:'navscroll'},NAVS.map(function(n){
+  IB.shown=IB.items.length;
+  var sc=h('div',{class:'navscroll'},navs().map(function(n){
     return h('button',{'aria-current':n[0]===cur?'page':null,onclick:function(){go(n[0]);}},[h('span',{text:n[1]})]);
   }));
   var left=h('button',{class:'navarrow',hidden:true,'aria-label':'Show buttons to the left',onclick:function(){sc.scrollBy({left:-160});}},[svg('<path d="M15 6l-6 6 6 6"/>',22)]);
@@ -1175,7 +1179,7 @@ function restoreFile(f){
 var gisReady=false,gisLoading=false;
 /* The app's own Google sign-in (the family project, Drive app-data permission only). A client ID is public, not a secret.
    It only ever carries the Drive app-data permission. The Google Tasks features need the user's own client ID. */
-var APP_VERSION='37';
+var APP_VERSION='39';
 var DEFAULT_CID='941879453696-6ob1dsj9mnna0ifiv5dki1h62k78vl3i.apps.googleusercontent.com';
 function getCustomCid(){try{return localStorage.getItem('gag.clientId')||'';}catch(e){return '';}}
 function getCid(){return getCustomCid()||DEFAULT_CID;}
@@ -3036,7 +3040,6 @@ function sheetEl(){
     }
     var restoreIn=h('input',{type:'file',accept:'application/json,.json',id:'restorefile',style:'display:none',onchange:function(e){var f=e.target.files&&e.target.files[0];ui.sheet=null;restoreFile(f);e.target.value='';}});
     inner.push(h('h2',{text:'More'}));
-    if(ibOn())inner.push(line(svg(ICON.list),'Inbox',IB.items.length?IB.items.length+' waiting':'nothing waiting',function(){goSub('inbox');ibFetch(true);}));
     inner.push(line(svg(ICON.check),'Tag tasks',nTag?nTag+' waiting':'none waiting',function(){ui.tag={ids:untaggedLeaves().map(function(x){return x.id;}),i:0};ui.sheet={type:'tagall'};render();}));
     inner.push(line(svg(ICON.box),'Archive',archived().length+' archived',function(){goSub('archive');}));
     inner.push(line(svg('<path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4"/>'),'Sync',(function(){var x=syncSummary();return x.indexOf('Keep your devices')===0?'not on':x;})(),openSync));
@@ -3358,7 +3361,7 @@ document.addEventListener('touchend',function(e){
   if(!tracking)return;tracking=false;
   var dx=e.changedTouches[0].clientX-tx,dy=e.changedTouches[0].clientY-ty;
   if(Math.abs(dx)<70||Math.abs(dx)<Math.abs(dy)*1.6)return;
-  var left=dx<0,order=['today','big','small','master','activities'];
+  var left=dx<0,order=navs().map(function(n){return n[0];});
   if(ui.view==='activity'){if(!left)go('activities');return;}
   var i=order.indexOf(ui.view);
   if(i<0)return;
