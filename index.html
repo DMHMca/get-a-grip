@@ -1179,7 +1179,7 @@ function restoreFile(f){
 var gisReady=false,gisLoading=false;
 /* The app's own Google sign-in (the family project, Drive app-data permission only). A client ID is public, not a secret.
    It only ever carries the Drive app-data permission. The Google Tasks features need the user's own client ID. */
-var APP_VERSION='40';
+var APP_VERSION='41';
 var DEFAULT_CID='941879453696-6ob1dsj9mnna0ifiv5dki1h62k78vl3i.apps.googleusercontent.com';
 function getCustomCid(){try{return localStorage.getItem('gag.clientId')||'';}catch(e){return '';}}
 function getCid(){return getCustomCid()||DEFAULT_CID;}
@@ -2513,7 +2513,7 @@ function planBlocks(pl){
   else wrap.appendChild(h('div',{style:'padding:6px 0 0'},[h('button',{style:'background:none;border:0;padding:6px 0;color:var(--accent);text-decoration:underline;font-size:13px',onclick:function(){ui.swap={pid:pl.id,item:null,kind:'big'};ui.sheet={type:'swap'};render();}},['Add another big task or subtask'])]));
   var grid=h('div',{class:'tgrid'});
   lit.forEach(function(it){
-    var r=resolveItem(it),open=!!ui.tileOpen[it.tid]||r.gone;
+    var r=resolveItem(it),open=!!ui.tileOpen[it.tid];
     var top=h('div',{class:'top'},[
       h('button',{class:'tk','aria-label':(r.done?'Untick: ':'Tick: ')+r.text,disabled:r.gone,onclick:function(ev){ev.stopPropagation();tickItem(it);}},[tickIcon(r.done)]),
       house(false),h('span',{style:'flex:1'})]);
@@ -2527,8 +2527,8 @@ function planBlocks(pl){
     if(r.parent)tile.classList.add('haspar');
     var sb=r.parent?'subtask of '+r.parent:r.sub;
     if(sb&&open)tile.appendChild(h('div',{class:'sb',text:sb}));
-    if(r.gone)tile.appendChild(h('div',{class:'sb',text:'No longer in your list'}));
-    if(r.gone)tile.appendChild(h('div',{class:'acts'},[takeOutGone(pl,it,'')]));
+    if(r.gone&&open)tile.appendChild(h('div',{class:'sb',text:'No longer in your list'}));
+    if(open&&r.gone)tile.appendChild(h('div',{class:'acts'},[takeOutGone(pl,it,'')]));
     else if(open)tile.appendChild(h('div',{class:'acts'},[
       h('button',{onclick:function(ev){ev.stopPropagation();tickItem(it);}},[r.done?'Untick':'Tick']),changeBtn(pl,it,r,''),r.done||r.gone?null:waitBtn(it,r,'')].filter(Boolean)));
     grid.appendChild(tile);
