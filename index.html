@@ -592,6 +592,9 @@ function newPlan(date,mode,items){
   var pl={id:uid(),date:date,mode:mode,items:items,closed:null,note:{tags:[],text:''},created:iso(),updated:iso()};
   plans().push(pl);return pl;
 }
+function dropFromPlans(id){
+  (S.plans||[]).forEach(function(pl){var n=pl.items.length;pl.items=pl.items.filter(function(x){return x.tid!==id;});if(pl.items.length!==n)pl.updated=iso();});
+}
 function touchPlan(pl){pl.updated=iso();commit();}
 function tickItem(it){toggle(it.tid);}
 function inPlan(pl,tid){return pl.items.some(function(x){return x.tid===tid;});}
@@ -1179,7 +1182,7 @@ function restoreFile(f){
 var gisReady=false,gisLoading=false;
 /* The app's own Google sign-in (the family project, Drive app-data permission only). A client ID is public, not a secret.
    It only ever carries the Drive app-data permission. The Google Tasks features need the user's own client ID. */
-var APP_VERSION='41';
+var APP_VERSION='42';
 var DEFAULT_CID='941879453696-6ob1dsj9mnna0ifiv5dki1h62k78vl3i.apps.googleusercontent.com';
 function getCustomCid(){try{return localStorage.getItem('gag.clientId')||'';}catch(e){return '';}}
 function getCid(){return getCustomCid()||DEFAULT_CID;}
@@ -3233,7 +3236,7 @@ function sheetEl(){
         h('button',{class:'btn danger',onclick:function(){
           [t.sid,t.gid].forEach(function(l){if(l)S.deleted.push({gid:l,text:t.text,at:iso()});});
           S.gone.push({id:t.id,at:iso()});
-          S.tasks=S.tasks.filter(function(x){return x.id!==t.id;});delete ui.open[t.id];if(ui.lastTicked===t.id)ui.lastTicked=null;ui.sheet=null;commit();}},['Delete']),
+          S.tasks=S.tasks.filter(function(x){return x.id!==t.id;});dropFromPlans(t.id);delete ui.open[t.id];if(ui.lastTicked===t.id)ui.lastTicked=null;ui.sheet=null;commit();}},['Delete']),
         h('button',{class:'btn',onclick:closeSheet},['Cancel']),
         h('button',{class:'btn primary',onclick:function(){saveEdit();}},['Save'])])]));
   }
