@@ -2,7 +2,7 @@
 
 This is the plain-English map of the app: the idea at its heart, how the parts fit around it, and what exists today. It is meant to be read by its owner when the number of moving parts gets hard to hold in one head, and as the start of the documentation for anyone else who picks the app up. It changes as the app does. See "Keeping this up to date" at the end.
 
-For the technical detail (files, data format, sync internals) see `CLAUDE.md`. For setting up your own copy see `README.md`.
+For the technical detail (files, data format, sync internals) see `docs/HISTORY.md`. For setting up your own copy see `README.md`.
 
 ## The idea at the heart of it
 

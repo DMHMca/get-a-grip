@@ -87,7 +87,7 @@ One JSON object: `{ v, updatedAt, activities, tasks }`, plus optional sync field
 - `sw.js`: the service worker. Pages are fetched from the network first so updates arrive; other files are cached. Bump the `CACHE` version on every release.
 - `manifest.webmanifest`, `icon-*.png`, `apple-touch-icon.png`: install details and icons.
 - `privacy.html`: the privacy page, linked from the Sync page. Google asks for one when a project is published.
-- `CLAUDE.md`: a working brief for the AI assistant that helps maintain this project, and a useful technical overview for anyone else.
+- `CLAUDE.md`: a short brief for the AI assistant that helps maintain this project. `docs/HISTORY.md` holds the detailed technical notes and decision log.
 
 ## Updating
 
